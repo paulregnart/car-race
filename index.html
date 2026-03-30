@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Oval Rush</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="layout">
+    <section class="hud" aria-label="Race info">
+      <h1>Oval Rush</h1>
+      <div class="stat"><span>Lap</span><strong id="lap-count">1 / 3</strong></div>
+      <div class="stat"><span>Lap Time</span><strong id="lap-time">00:00.000</strong></div>
+      <div class="stat"><span>Best Lap</span><strong id="best-lap">--:--.---</strong></div>
+      <div class="stat"><span>Overall</span><strong id="overall-time">00:00.000</strong></div>
+      <div class="stat"><span>Boost</span><strong id="boost-state">Ready</strong></div>
+      <div class="stat"><span>Handling</span><strong id="handling-mode">Mild Arcade</strong></div>
+      <p class="hint">Arrow keys to drive, space starts/restarts and boosts during race, 1/2/3 switch handling.</p>
+      <p id="status" class="status">Press Space or Up Arrow to start.</p>
+    </section>
+
+    <section class="track-wrap" aria-label="Game area">
+      <canvas id="game" width="1000" height="700"></canvas>
+    </section>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>
