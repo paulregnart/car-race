@@ -16,7 +16,17 @@
       <div class="stat"><span>Overall</span><strong id="overall-time">00:00.000</strong></div>
       <div class="stat"><span>Boost</span><strong id="boost-state">Ready</strong></div>
       <div class="stat"><span>Handling</span><strong id="handling-mode">Mild Arcade</strong></div>
-      <p class="hint">Arrow keys to drive, space starts/restarts and boosts during race, 1/2/3 switch handling.</p>
+      <div class="stat">
+        <span>Level</span>
+        <select id="level-select" aria-label="Select level">
+          <option value="0">1 - Classic Oval</option>
+          <option value="1">2 - Egg Bend</option>
+          <option value="2">3 - Triple Curve</option>
+          <option value="3">4 - Chicane Loop</option>
+          <option value="4">5 - Serpent Crown</option>
+        </select>
+      </div>
+      <p class="hint">Arrow keys to drive, space starts/restarts and boosts during race, 1/2/3 switch handling, level picker chooses map.</p>
       <p id="status" class="status">Press Space or Up Arrow to start.</p>
     </section>
 

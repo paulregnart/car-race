@@ -7,12 +7,14 @@ const bestLapEl = document.getElementById("best-lap");
 const overallTimeEl = document.getElementById("overall-time");
 const boostStateEl = document.getElementById("boost-state");
 const handlingModeEl = document.getElementById("handling-mode");
+const levelSelectEl = document.getElementById("level-select");
 const statusEl = document.getElementById("status");
 
 const TOTAL_LAPS = 3;
 const PLAYER_BOOSTS_PER_LAP = 2;
 const BOOST_DURATION_MS = 2000;
 const SPEED_MULTIPLIER = 1.6;
+const TWO_PI = Math.PI * 2;
 
 const HANDLING_MODES = {
   mild: {
@@ -44,13 +46,67 @@ const HANDLING_MODES = {
   },
 };
 
+const LEVELS = [
+  {
+    name: "Level 1 - Classic Oval",
+    baseRadius: 270,
+    baseWidth: 118,
+    widthWave: 8,
+    widthFreq: 2,
+    components: [],
+  },
+  {
+    name: "Level 2 - Egg Bend",
+    baseRadius: 265,
+    baseWidth: 114,
+    widthWave: 10,
+    widthFreq: 3,
+    components: [
+      { amp: 22, freq: 2, phase: 0.5 },
+      { amp: 10, freq: 3, phase: 1.2 },
+    ],
+  },
+  {
+    name: "Level 3 - Triple Curve",
+    baseRadius: 255,
+    baseWidth: 108,
+    widthWave: 13,
+    widthFreq: 4,
+    components: [
+      { amp: 26, freq: 3, phase: 0.1 },
+      { amp: 12, freq: 5, phase: 0.7 },
+    ],
+  },
+  {
+    name: "Level 4 - Chicane Loop",
+    baseRadius: 247,
+    baseWidth: 102,
+    widthWave: 16,
+    widthFreq: 5,
+    components: [
+      { amp: 24, freq: 2, phase: 1.7 },
+      { amp: 22, freq: 4, phase: 0.2 },
+      { amp: 10, freq: 6, phase: 1.1 },
+    ],
+  },
+  {
+    name: "Level 5 - Serpent Crown",
+    baseRadius: 238,
+    baseWidth: 96,
+    widthWave: 18,
+    widthFreq: 6,
+    components: [
+      { amp: 26, freq: 3, phase: 0.2 },
+      { amp: 18, freq: 5, phase: 1.0 },
+      { amp: 12, freq: 7, phase: 2.1 },
+    ],
+  },
+];
+
 const track = {
   cx: canvas.width / 2,
   cy: canvas.height / 2,
-  outerA: 350,
-  outerB: 230,
-  innerA: 220,
-  innerB: 110,
+  levelIndex: 0,
 };
 
 const car = {
@@ -63,9 +119,6 @@ const car = {
   width: 18,
   length: 34,
 };
-
-const laneA = (track.outerA + track.innerA) / 2;
-const laneB = (track.outerB + track.innerB) / 2;
 
 function createNpcCar(config) {
   return {
@@ -92,7 +145,7 @@ function createNpcCar(config) {
     lineOffset: 0,
     lineOffsetTarget: 0,
     nextLineShiftAt: 0,
-    wobblePhase: Math.random() * Math.PI * 2,
+    wobblePhase: Math.random() * TWO_PI,
     wobbleFreq: 1.2 + Math.random() * 1.1,
     mistakeUntil: 0,
     nextMistakeAt: 0,
@@ -113,9 +166,8 @@ const npc = createNpcCar({
   name: "Blue",
   bodyColor: "#1f60ff",
   windowColor: "#a9c0ff",
-  theta: -0.17,
-  laneBaseAOffset: -20,
-  laneBaseBOffset: -12,
+  theta: -0.14,
+  laneBaseOffset: -12,
   minPace: 0.93,
   maxPace: 1.07,
   lineWander: 16,
@@ -127,17 +179,20 @@ const npc = createNpcCar({
   mistakeOffsetMax: 48,
   boostsPerLapMin: 1,
   boostsPerLapMax: 2,
-  boostAggression: 0.78,
   boostFactor: 1.18,
+  baseMinPace: 0.93,
+  baseMaxPace: 1.07,
+  baseLineWander: 16,
+  baseMistakeGapMin: 7000,
+  baseMistakeGapMax: 16000,
 });
 
 const npcGreen = createNpcCar({
   name: "Green",
   bodyColor: "#1da844",
   windowColor: "#a8efb9",
-  theta: -0.34,
-  laneBaseAOffset: 12,
-  laneBaseBOffset: 8,
+  theta: -0.28,
+  laneBaseOffset: 10,
   minPace: 0.9,
   maxPace: 1.08,
   lineWander: 24,
@@ -149,8 +204,12 @@ const npcGreen = createNpcCar({
   mistakeOffsetMax: 62,
   boostsPerLapMin: 3,
   boostsPerLapMax: 3,
-  boostAggression: 0.9,
   boostFactor: 1.2,
+  baseMinPace: 0.9,
+  baseMaxPace: 1.08,
+  baseLineWander: 24,
+  baseMistakeGapMin: 5000,
+  baseMistakeGapMax: 11000,
 });
 
 const keys = {
@@ -181,8 +240,80 @@ const race = {
   boostEndTime: 0,
 };
 
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function normalizeAngle(theta) {
+  let value = theta;
+  while (value < -Math.PI) value += TWO_PI;
+  while (value > Math.PI) value -= TWO_PI;
+  return value;
+}
+
+function formatTime(ms) {
+  const safeMs = Math.max(0, ms);
+  const minutes = Math.floor(safeMs / 60000);
+  const seconds = Math.floor((safeMs % 60000) / 1000);
+  const millis = Math.floor(safeMs % 1000);
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${String(millis).padStart(3, "0")}`;
+}
+
+function currentLevel() {
+  return LEVELS[track.levelIndex];
+}
+
+function levelDifficultyFactor() {
+  return track.levelIndex;
+}
+
+function getTrackRadius(theta) {
+  const level = currentLevel();
+  let radius = level.baseRadius;
+  for (const comp of level.components) {
+    radius += comp.amp * Math.sin(comp.freq * theta + comp.phase);
+  }
+  return radius;
+}
+
+function getTrackWidth(theta) {
+  const level = currentLevel();
+  const width = level.baseWidth + level.widthWave * Math.sin(level.widthFreq * theta + 0.6);
+  return clamp(width, 78, 140);
+}
+
+function getTrackPoint(theta, laneOffset) {
+  const radius = getTrackRadius(theta) + laneOffset;
+  return {
+    x: track.cx + radius * Math.cos(theta),
+    y: track.cy + radius * Math.sin(theta),
+  };
+}
+
+function getTrackTangentAngle(theta, laneOffset) {
+  const step = 0.004;
+  const p1 = getTrackPoint(theta, laneOffset);
+  const p2 = getTrackPoint(theta + step, laneOffset);
+  return Math.atan2(p2.y - p1.y, p2.x - p1.x);
+}
+
+function radialDistance(x, y) {
+  return Math.hypot(x - track.cx, y - track.cy);
+}
+
+function isPointOnTrack(x, y) {
+  const theta = Math.atan2(y - track.cy, x - track.cx);
+  const centerRadius = getTrackRadius(theta);
+  const halfWidth = getTrackWidth(theta) / 2;
+  const distance = radialDistance(x, y);
+  return distance >= centerRadius - halfWidth && distance <= centerRadius + halfWidth;
+}
+
 function randomNpcLapMs() {
-  return 12000 + Math.random() * 5000;
+  const levelBoost = levelDifficultyFactor() * 280;
+  const low = Math.max(9500, 12000 - levelBoost);
+  const high = Math.max(low + 1200, 17000 - levelBoost);
+  return low + Math.random() * (high - low);
 }
 
 function randomNpcPaceTarget(npcCar) {
@@ -201,19 +332,35 @@ function randomNpcBoostCount(npcCar) {
   return Math.floor(npcCar.boostsPerLapMin + Math.random() * (npcCar.boostsPerLapMax - npcCar.boostsPerLapMin + 1));
 }
 
+function applyLevelNpcTuning() {
+  const diff = levelDifficultyFactor();
+
+  npc.minPace = npc.baseMinPace + diff * 0.01;
+  npc.maxPace = npc.baseMaxPace + diff * 0.012;
+  npc.lineWander = Math.max(10, npc.baseLineWander - diff * 1.2);
+  npc.mistakeGapMin = npc.baseMistakeGapMin + diff * 600;
+  npc.mistakeGapMax = npc.baseMistakeGapMax + diff * 1000;
+
+  npcGreen.minPace = npcGreen.baseMinPace + diff * 0.012;
+  npcGreen.maxPace = npcGreen.baseMaxPace + diff * 0.014;
+  npcGreen.lineWander = Math.max(16, npcGreen.baseLineWander - diff * 0.8);
+  npcGreen.mistakeGapMin = npcGreen.baseMistakeGapMin + diff * 450;
+  npcGreen.mistakeGapMax = npcGreen.baseMistakeGapMax + diff * 700;
+}
+
 function syncNpcPose(npcCar) {
-  const laneNpcA = laneA + npcCar.laneBaseAOffset;
-  const laneNpcB = laneB + npcCar.laneBaseBOffset;
-  npcCar.x = track.cx + laneNpcA * Math.cos(npcCar.theta);
-  npcCar.y = track.cy + laneNpcB * Math.sin(npcCar.theta);
-  npcCar.angle = Math.atan2(laneNpcB * Math.cos(npcCar.theta), -laneNpcA * Math.sin(npcCar.theta));
+  const point = getTrackPoint(npcCar.theta, npcCar.laneBaseOffset);
+  npcCar.x = point.x;
+  npcCar.y = point.y;
+  npcCar.angle = getTrackTangentAngle(npcCar.theta, npcCar.laneBaseOffset);
 }
 
 function setStartingGrid() {
   const playerTheta = 0;
-  car.x = track.cx + laneA * Math.cos(playerTheta);
-  car.y = track.cy + laneB * Math.sin(playerTheta);
-  car.angle = Math.atan2(laneB * Math.cos(playerTheta), -laneA * Math.sin(playerTheta));
+  const playerPoint = getTrackPoint(playerTheta, 0);
+  car.x = playerPoint.x;
+  car.y = playerPoint.y;
+  car.angle = getTrackTangentAngle(playerTheta, 0);
   car.speed = 0;
   car.vx = 0;
   car.vy = 0;
@@ -268,6 +415,22 @@ function resetRace() {
   race.boostEndTime = 0;
 }
 
+function prepareNpcLap(npcCar, now) {
+  npcCar.targetLapMs = randomNpcLapMs();
+  npcCar.lapStartTime = now;
+  npcCar.paceTarget = randomNpcPaceTarget(npcCar);
+  npcCar.lineOffsetTarget = randomNpcLineOffsetTarget(npcCar);
+  npcCar.nextPaceShiftAt = now + 1200 + Math.random() * 2200;
+  npcCar.nextLineShiftAt = now + 900 + Math.random() * 1800;
+  npcCar.plannedBoostsThisLap = randomNpcBoostCount(npcCar);
+  npcCar.boostsRemaining = npcCar.plannedBoostsThisLap;
+  npcCar.boostProgressStep = TWO_PI / (npcCar.plannedBoostsThisLap + 1);
+  npcCar.nextBoostProgress = npcCar.boostProgressStep;
+  npcCar.boostActive = false;
+  npcCar.boostEndTime = 0;
+  scheduleNpcMistake(npcCar, now);
+}
+
 function startRace(now) {
   if (race.started || race.finished) {
     return;
@@ -281,11 +444,11 @@ function startRace(now) {
   race.elapsedLap = 0;
   race.boostsRemaining = PLAYER_BOOSTS_PER_LAP;
   race.boostActive = false;
-  race.lastTheta = Math.atan2((car.y - track.cy) / laneB, (car.x - track.cx) / laneA);
+  race.lastTheta = Math.atan2(car.y - track.cy, car.x - track.cx);
 
   prepareNpcLap(npc, now);
   prepareNpcLap(npcGreen, now);
-  statusEl.textContent = "Race started.";
+  statusEl.textContent = `Race started on ${currentLevel().name}.`;
 }
 
 function restartRace(now) {
@@ -293,51 +456,24 @@ function restartRace(now) {
   resetNpcState(npc);
   resetNpcState(npcGreen);
   setStartingGrid();
-  race.lastTheta = Math.atan2((car.y - track.cy) / laneB, (car.x - track.cx) / laneA);
+  race.lastTheta = Math.atan2(car.y - track.cy, car.x - track.cx);
   statusEl.textContent = "Race reset. Press Space or Up Arrow to start.";
   startRace(now);
 }
 
-function prepareNpcLap(npcCar, now) {
-  npcCar.targetLapMs = randomNpcLapMs();
-  npcCar.lapStartTime = now;
-  npcCar.paceTarget = randomNpcPaceTarget(npcCar);
-  npcCar.lineOffsetTarget = randomNpcLineOffsetTarget(npcCar);
-  npcCar.nextPaceShiftAt = now + 1200 + Math.random() * 2200;
-  npcCar.nextLineShiftAt = now + 900 + Math.random() * 1800;
-  npcCar.plannedBoostsThisLap = randomNpcBoostCount(npcCar);
-  npcCar.boostsRemaining = npcCar.plannedBoostsThisLap;
-  npcCar.boostProgressStep = (Math.PI * 2) / (npcCar.plannedBoostsThisLap + 1);
-  npcCar.nextBoostProgress = npcCar.boostProgressStep;
-  npcCar.boostActive = false;
-  npcCar.boostEndTime = 0;
-  scheduleNpcMistake(npcCar, now);
-}
+function applyLevel(levelIndex, showStatus) {
+  track.levelIndex = clamp(levelIndex, 0, LEVELS.length - 1);
+  applyLevelNpcTuning();
 
-setStartingGrid();
+  resetRace();
+  resetNpcState(npc);
+  resetNpcState(npcGreen);
+  setStartingGrid();
+  race.lastTheta = Math.atan2(car.y - track.cy, car.x - track.cx);
 
-function clamp(value, min, max) {
-  return Math.max(min, Math.min(max, value));
-}
-
-function formatTime(ms) {
-  const safeMs = Math.max(0, ms);
-  const minutes = Math.floor(safeMs / 60000);
-  const seconds = Math.floor((safeMs % 60000) / 1000);
-  const millis = Math.floor(safeMs % 1000);
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${String(millis).padStart(3, "0")}`;
-}
-
-function ellipseValue(x, y, a, b) {
-  const nx = (x - track.cx) / a;
-  const ny = (y - track.cy) / b;
-  return nx * nx + ny * ny;
-}
-
-function isOnTrack() {
-  const outer = ellipseValue(car.x, car.y, track.outerA, track.outerB);
-  const inner = ellipseValue(car.x, car.y, track.innerA, track.innerB);
-  return outer <= 1 && inner >= 1;
+  if (showStatus) {
+    statusEl.textContent = `${currentLevel().name} selected. Press Space or Up Arrow to start.`;
+  }
 }
 
 function updateLapProgress() {
@@ -345,28 +481,21 @@ function updateLapProgress() {
     return;
   }
 
-  const theta = Math.atan2((car.y - track.cy) / laneB, (car.x - track.cx) / laneA);
+  const theta = Math.atan2(car.y - track.cy, car.x - track.cx);
 
   if (!race.started) {
     race.lastTheta = theta;
     return;
   }
 
-  let delta = theta - race.lastTheta;
-  if (delta > Math.PI) {
-    delta -= Math.PI * 2;
-  } else if (delta < -Math.PI) {
-    delta += Math.PI * 2;
-  }
-
-  // Count only forward (counterclockwise) angular progress to avoid timer stalls from drift jitter.
+  const delta = normalizeAngle(theta - race.lastTheta);
   if (Math.abs(car.speed) > 12) {
     race.lapProgress += Math.max(0, delta);
   }
 
   race.lastTheta = theta;
 
-  if (race.lapProgress >= Math.PI * 2) {
+  if (race.lapProgress >= TWO_PI) {
     const now = performance.now();
     const lapTime = now - race.lapStartTime;
     race.bestLap = Math.min(race.bestLap, lapTime);
@@ -436,27 +565,28 @@ function updateNpc(npcCar, dt, now) {
   }
 
   npcCar.slowdown += (1 - npcCar.slowdown) * Math.min(dt * 2.8, 1);
-  const baseOmega = (Math.PI * 2) / (npcCar.targetLapMs / 1000);
+  const baseOmega = TWO_PI / (npcCar.targetLapMs / 1000);
   const mistakeSpeedFactor = mistakeActive ? 0.9 : 1;
   const boostSpeedFactor = npcCar.boostActive ? npcCar.boostFactor : 1;
   const omega = baseOmega * npcCar.slowdown * npcCar.paceValue * mistakeSpeedFactor * boostSpeedFactor;
+
+  const prevX = npcCar.x;
+  const prevY = npcCar.y;
   npcCar.theta += omega * dt;
   npcCar.progress += omega * dt;
 
   const wobble = Math.sin(now * 0.001 * npcCar.wobbleFreq + npcCar.wobblePhase) * 5;
   const lineError = npcCar.lineOffset + wobble + npcCar.mistakeOffset;
-  const laneNpcA = laneA + npcCar.laneBaseAOffset + lineError;
-  const laneNpcB = laneB + npcCar.laneBaseBOffset + lineError * 0.64;
-  npcCar.x = track.cx + laneNpcA * Math.cos(npcCar.theta);
-  npcCar.y = track.cy + laneNpcB * Math.sin(npcCar.theta);
-  npcCar.vx = -laneNpcA * Math.sin(npcCar.theta) * omega;
-  npcCar.vy = laneNpcB * Math.cos(npcCar.theta) * omega;
+  const laneOffset = npcCar.laneBaseOffset + lineError;
+  const point = getTrackPoint(npcCar.theta, laneOffset);
+  npcCar.x = point.x;
+  npcCar.y = point.y;
+  npcCar.vx = (npcCar.x - prevX) / Math.max(dt, 0.0001);
+  npcCar.vy = (npcCar.y - prevY) / Math.max(dt, 0.0001);
   npcCar.speed = Math.hypot(npcCar.vx, npcCar.vy);
-  npcCar.angle = Math.atan2(npcCar.vy, npcCar.vx);
+  npcCar.angle = getTrackTangentAngle(npcCar.theta, laneOffset);
 
-  const npcOnTrack = ellipseValue(npcCar.x, npcCar.y, track.outerA, track.outerB) <= 1
-    && ellipseValue(npcCar.x, npcCar.y, track.innerA, track.innerB) >= 1;
-  if (!npcOnTrack) {
+  if (!isPointOnTrack(npcCar.x, npcCar.y)) {
     npcCar.slowdown = Math.max(0.58, npcCar.slowdown * 0.9);
     npcCar.mistakeOffset *= 0.96;
     if (now >= npcCar.nextCrashStatusAt) {
@@ -465,8 +595,8 @@ function updateNpc(npcCar, dt, now) {
     }
   }
 
-  if (npcCar.progress >= Math.PI * 2) {
-    npcCar.progress -= Math.PI * 2;
+  if (npcCar.progress >= TWO_PI) {
+    npcCar.progress -= TWO_PI;
     npcCar.lastLapTime = now - npcCar.lapStartTime;
     npcCar.bestLap = Math.min(npcCar.bestLap, npcCar.lastLapTime);
 
@@ -496,7 +626,6 @@ function handleCarCollisionPair(carA, carB) {
   const ny = dy / distance;
   const overlap = minDistance - distance;
 
-  // Separate cars slightly so they do not remain interpenetrating.
   carA.x -= nx * (overlap * 0.5);
   carA.y -= ny * (overlap * 0.5);
   carB.x += nx * (overlap * 0.5);
@@ -516,7 +645,7 @@ function handleCarCollisionPair(carA, carB) {
   if (typeof carB.slowdown === "number") {
     carB.slowdown = Math.max(0.62, carB.slowdown * 0.8);
   }
-  statusEl.textContent = "Bump! Both cars slowed.";
+  statusEl.textContent = "Bump! Cars slowed.";
 }
 
 function handleAllCollisions() {
@@ -607,8 +736,7 @@ function updatePhysics(dt) {
 
   car.speed *= baseDrag;
 
-  if (!isOnTrack()) {
-    // Crashes are soft penalties: you lose extra speed but keep control.
+  if (!isPointOnTrack(car.x, car.y)) {
     car.speed *= offTrackDrag;
     statusEl.textContent = race.started ? "Off track: speed reduced." : statusEl.textContent;
   }
@@ -633,8 +761,7 @@ function updatePhysics(dt) {
   const desiredVx = Math.cos(car.angle) * car.speed;
   const desiredVy = Math.sin(car.angle) * car.speed;
 
-  // Arcade handling: quick rotation with slight drift from limited tire grip.
-  const gripRate = isOnTrack() ? handling.gripOn : handling.gripOff;
+  const gripRate = isPointOnTrack(car.x, car.y) ? handling.gripOn : handling.gripOff;
   const gripAlpha = clamp(gripRate * dt, 0, 1);
   car.vx += (desiredVx - car.vx) * gripAlpha;
   car.vy += (desiredVy - car.vy) * gripAlpha;
@@ -654,76 +781,100 @@ function updatePhysics(dt) {
   }
 }
 
+function drawTrackRing(innerOffset, outerOffset, fillStyle) {
+  const steps = 300;
+  ctx.beginPath();
+
+  for (let i = 0; i <= steps; i += 1) {
+    const theta = (i / steps) * TWO_PI;
+    const p = getTrackPoint(theta, outerOffset(theta));
+    if (i === 0) ctx.moveTo(p.x, p.y);
+    else ctx.lineTo(p.x, p.y);
+  }
+
+  for (let i = steps; i >= 0; i -= 1) {
+    const theta = (i / steps) * TWO_PI;
+    const p = getTrackPoint(theta, innerOffset(theta));
+    ctx.lineTo(p.x, p.y);
+  }
+
+  ctx.closePath();
+  ctx.fillStyle = fillStyle;
+  ctx.fill();
+}
+
+function drawTrackLine(offsetFn, strokeStyle, width, dashed) {
+  const steps = 260;
+  ctx.beginPath();
+  for (let i = 0; i <= steps; i += 1) {
+    const theta = (i / steps) * TWO_PI;
+    const p = getTrackPoint(theta, offsetFn(theta));
+    if (i === 0) ctx.moveTo(p.x, p.y);
+    else ctx.lineTo(p.x, p.y);
+  }
+  ctx.strokeStyle = strokeStyle;
+  ctx.lineWidth = width;
+  ctx.setLineDash(dashed ? [10, 14] : []);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
 function drawTrack() {
   ctx.fillStyle = "#2f7a3a";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  ctx.fillStyle = "#5f636f";
-  ctx.beginPath();
-  ctx.ellipse(track.cx, track.cy, track.outerA, track.outerB, 0, 0, Math.PI * 2);
-  ctx.fill();
+  drawTrackRing(
+    (theta) => -getTrackWidth(theta) / 2,
+    (theta) => getTrackWidth(theta) / 2,
+    "#5f636f"
+  );
 
-  ctx.fillStyle = "#2f7a3a";
-  ctx.beginPath();
-  ctx.ellipse(track.cx, track.cy, track.innerA, track.innerB, 0, 0, Math.PI * 2);
-  ctx.fill();
+  drawTrackLine((theta) => getTrackWidth(theta) / 2, "#f4f4f4", 12, false);
+  drawTrackLine((theta) => -getTrackWidth(theta) / 2, "#f4f4f4", 12, false);
+  drawTrackLine((theta) => getTrackWidth(theta) / 2, "#c83434", 5, false);
+  drawTrackLine((theta) => -getTrackWidth(theta) / 2, "#c83434", 5, false);
 
-  // Barrier lines around both track edges.
-  ctx.lineWidth = 12;
-  ctx.strokeStyle = "#f4f4f4";
-  ctx.beginPath();
-  ctx.ellipse(track.cx, track.cy, track.outerA, track.outerB, 0, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(track.cx, track.cy, track.innerA, track.innerB, 0, 0, Math.PI * 2);
-  ctx.stroke();
+  drawTrackLine(() => 0, "#d9dbe0", 3, true);
 
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = "#c83434";
-  ctx.beginPath();
-  ctx.ellipse(track.cx, track.cy, track.outerA, track.outerB, 0, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(track.cx, track.cy, track.innerA, track.innerB, 0, 0, Math.PI * 2);
-  ctx.stroke();
-
-  const laneA = (track.outerA + track.innerA) / 2;
-  const laneB = (track.outerB + track.innerB) / 2;
-  ctx.strokeStyle = "#d9dbe0";
-  ctx.setLineDash([10, 14]);
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.ellipse(track.cx, track.cy, laneA, laneB, 0, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // Checkered start-finish marker drawn horizontally across track width.
-  const innerX = track.cx + track.innerA;
-  const outerX = track.cx + track.outerA;
-  const checkerY = track.cy - 10;
+  const startTheta = 0;
+  const centerRadius = getTrackRadius(startTheta);
+  const halfWidth = getTrackWidth(startTheta) / 2;
+  const innerR = centerRadius - halfWidth;
+  const outerR = centerRadius + halfWidth;
   const tileW = 10;
   const tileH = 10;
   const startRows = 2;
-  const startCols = Math.floor((outerX - innerX) / tileW);
+  const totalWidth = outerR - innerR;
+  const startCols = Math.floor(totalWidth / tileW);
+  const unitX = Math.cos(startTheta);
+  const unitY = Math.sin(startTheta);
+  const perpX = -unitY;
+  const perpY = unitX;
 
   for (let row = 0; row < startRows; row += 1) {
     for (let col = 0; col < startCols; col += 1) {
       const isBlack = (row + col) % 2 === 0;
+      const radial = innerR + col * tileW;
+      const baseX = track.cx + unitX * radial;
+      const baseY = track.cy + unitY * radial;
       ctx.fillStyle = isBlack ? "#0f0f0f" : "#fafafa";
-      ctx.fillRect(innerX + col * tileW, checkerY + row * tileH, tileW, tileH);
+      ctx.beginPath();
+      ctx.moveTo(baseX + perpX * (row * tileH - tileH), baseY + perpY * (row * tileH - tileH));
+      ctx.lineTo(baseX + perpX * (row * tileH), baseY + perpY * (row * tileH));
+      ctx.lineTo(baseX + unitX * tileW + perpX * (row * tileH), baseY + unitY * tileW + perpY * (row * tileH));
+      ctx.lineTo(baseX + unitX * tileW + perpX * (row * tileH - tileH), baseY + unitY * tileW + perpY * (row * tileH - tileH));
+      ctx.closePath();
+      ctx.fill();
     }
   }
 
-  // Direction arrows (counterclockwise flow).
-  const arrowAngles = [0, Math.PI * 0.65, Math.PI * 1.25, Math.PI * 1.85];
+  const arrowThetas = [0.25, 1.55, 2.85, 4.1, 5.35];
   ctx.fillStyle = "#fff7c8";
-  for (const t of arrowAngles) {
-    const px = track.cx + laneA * Math.cos(t);
-    const py = track.cy + laneB * Math.sin(t);
-    const heading = Math.atan2(laneB * Math.cos(t), -laneA * Math.sin(t));
-
+  for (const theta of arrowThetas) {
+    const p = getTrackPoint(theta, 0);
+    const heading = getTrackTangentAngle(theta, 0);
     ctx.save();
-    ctx.translate(px, py);
+    ctx.translate(p.x, p.y);
     ctx.rotate(heading);
     ctx.beginPath();
     ctx.moveTo(16, 0);
@@ -865,7 +1016,7 @@ window.addEventListener("keydown", (event) => {
       return;
     }
 
-    triggerBoost(performance.now());
+    triggerBoost(now);
     return;
   }
 
@@ -886,11 +1037,15 @@ window.addEventListener("keyup", (event) => {
   }
 });
 
+if (levelSelectEl) {
+  levelSelectEl.addEventListener("change", () => {
+    applyLevel(Number(levelSelectEl.value), true);
+  });
+}
+
+applyLevel(0, false);
 requestAnimationFrame((now) => {
   race.lastFrameTime = now;
-  race.lastTheta = Math.atan2(
-    (car.y - track.cy) / laneB,
-    (car.x - track.cx) / laneA
-  );
+  race.lastTheta = Math.atan2(car.y - track.cy, car.x - track.cx);
   tick(now);
 });
